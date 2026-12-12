@@ -1,68 +1,145 @@
+"""Tamper-Evident Hash-Chained & Ed25519-Signed Audit Ledger (WP6)."""
+
+from __future__ import annotations
+
+import base64
 import hashlib
 import json
-import datetime
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional, Union
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+
+from src.cert_signer import (
+    canonical_json_bytes,
+    load_or_create_ed25519_keypair,
+    public_key_from_b64,
+    public_key_to_b64,
+)
+
+GENESIS_HASH = "0" * 64
+
 
 class CryptographicAuditLogger:
-    def __init__(self, log_filepath="src/audit_ledger.json"):
-        self.log_filepath = log_filepath
-        self.ledger = []
-        self._load_or_init_ledger()
+    """Append-only JSONL ledger protected by SHA-256 hash chaining + Ed25519 signatures."""
 
-    def _load_or_init_ledger(self):
-        try:
-            with open(self.log_filepath, "r") as f:
-                self.ledger = json.load(f)
-                print(f"Loaded existing audit ledger with {len(self.ledger)} entries.")
-        except FileNotFoundError:
-            # Initialize with standard genesis block
-            genesis_entry = self._create_entry("GENESIS_BLOCK", "0", {"message": "Audit Ledger Initialized"})
-            self.ledger = [genesis_entry]
-            self._write_ledger()
-            print("Initialized genesis block for cryptographic audit ledger.")
+    def __init__(
+        self,
+        log_filepath: Union[str, Path] = Path("src/audit_ledger.jsonl"),
+        private_key: Optional[Ed25519PrivateKey] = None,
+        key_path: Optional[Union[str, Path]] = None,
+    ) -> None:
+        self.log_filepath = Path(log_filepath)
+        self.log_filepath.parent.mkdir(parents=True, exist_ok=True)
 
-    def _create_entry(self, event_type, prev_hash, payload):
-        timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        serialized_payload = json.dumps(payload, sort_keys=True)
-        
-        # Hash component calculation
-        raw_data = f"{event_type}|{prev_hash}|{timestamp}|{serialized_payload}"
-        entry_hash = hashlib.sha256(raw_data.encode('utf-8')).hexdigest()
-        
-        return {
-            "event_type": event_type,
-            "previous_hash": prev_hash,
-            "timestamp": timestamp,
-            "payload": payload,
-            "hash": entry_hash
+        if private_key is not None:
+            self.private_key = private_key
+            self.public_key = private_key.public_key()
+        else:
+            default_key_path = key_path or self.log_filepath.with_suffix(".ed25519.pem")
+            self.private_key, self.public_key = load_or_create_ed25519_keypair(default_key_path)
+
+        self._seq, self._prev_hash = self._recover_tail_state()
+
+    def _recover_tail_state(self) -> tuple[int, str]:
+        if not self.log_filepath.exists():
+            return 0, GENESIS_HASH
+        lines = [
+            ln.strip()
+            for ln in self.log_filepath.read_text(encoding="utf-8").splitlines()
+            if ln.strip()
+        ]
+        if not lines:
+            return 0, GENESIS_HASH
+        last = json.loads(lines[-1])
+        return int(last.get("seq", len(lines))), str(last.get("entry_hash", GENESIS_HASH))
+
+    def log_event(self, event_type: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        self._seq += 1
+        core = {
+            "seq": self._seq,
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "event_type": str(event_type),
+            "payload": payload or {},
+            "prev_hash": self._prev_hash,
+        }
+        entry_hash = hashlib.sha256(canonical_json_bytes(core)).hexdigest()
+        sig_bytes = self.private_key.sign(entry_hash.encode("utf-8"))
+
+        record = {
+            **core,
+            "entry_hash": entry_hash,
+            "signature_alg": "Ed25519",
+            "public_key_b64": public_key_to_b64(self.public_key),
+            "signature_b64": base64.b64encode(sig_bytes).decode("ascii"),
         }
 
-    def log_event(self, event_type, payload):
-        prev_hash = self.ledger[-1]["hash"]
-        new_entry = self._create_entry(event_type, prev_hash, payload)
-        self.ledger.append(new_entry)
-        self._write_ledger()
-        return new_entry["hash"]
+        with self.log_filepath.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, sort_keys=True, ensure_ascii=False, default=str) + "\n")
 
-    def verify_ledger_integrity(self):
-        """
-        Validates the integrity of the audit ledger by verifying chained hashes.
-        """
-        for i in range(1, len(self.ledger)):
-            prev_entry = self.ledger[i-1]
-            curr_entry = self.ledger[i]
-            
-            if curr_entry["previous_hash"] != prev_entry["hash"]:
-                return False, f"Integrity broken at entry index {i}: Block mismatch!"
-            
-            # Recalculate and assert local block hash matches expected hash 
-            serialized_payload = json.dumps(curr_entry["payload"], sort_keys=True)
-            raw_data = f"{curr_entry['event_type']}|{curr_entry['previous_hash']}|{curr_entry['timestamp']}|{serialized_payload}"
-            recalc_hash = hashlib.sha256(raw_data.encode('utf-8')).hexdigest()
-            if recalc_hash != curr_entry["hash"]:
-                return False, f"Integrity broken at entry index {i}: Modified content hash!"
-                
-        return True, "Ledger integrity verified successfully (All chained hashes match)."
+        self._prev_hash = entry_hash
+        return record
 
-    def _write_ledger(self):
-        with open(self.log_filepath, "w") as f:
-            json.dump(self.ledger, f, indent=2)
+    def verify_chain(self, expected_public_key: Optional[Ed25519PublicKey] = None) -> Dict[str, Any]:
+        """Verify SHA-256 hash links and Ed25519 signatures across all log entries."""
+        if not self.log_filepath.exists():
+            return {"valid": True, "entries_checked": 0, "reason": "empty_ledger"}
+
+        lines = [
+            ln.strip()
+            for ln in self.log_filepath.read_text(encoding="utf-8").splitlines()
+            if ln.strip()
+        ]
+        expected_prev = GENESIS_HASH
+
+        for idx, line in enumerate(lines, start=1):
+            try:
+                rec = json.loads(line)
+                if rec.get("prev_hash") != expected_prev:
+                    return {
+                        "valid": False,
+                        "entries_checked": idx,
+                        "reason": f"broken_prev_hash_at_seq_{idx}",
+                    }
+
+                core = {
+                    "seq": rec["seq"],
+                    "timestamp_utc": rec["timestamp_utc"],
+                    "event_type": rec["event_type"],
+                    "payload": rec["payload"],
+                    "prev_hash": rec["prev_hash"],
+                }
+                recomputed_hash = hashlib.sha256(canonical_json_bytes(core)).hexdigest()
+                if rec.get("entry_hash") != recomputed_hash:
+                    return {
+                        "valid": False,
+                        "entries_checked": idx,
+                        "reason": f"hash_mismatch_at_seq_{idx}",
+                    }
+
+                if rec.get("signature_alg") == "Ed25519":
+                    pub = expected_public_key or public_key_from_b64(rec["public_key_b64"])
+                    sig = base64.b64decode(rec["signature_b64"].encode("ascii"))
+                    pub.verify(sig, recomputed_hash.encode("utf-8"))
+
+                expected_prev = recomputed_hash
+            except (KeyError, ValueError, InvalidSignature, json.JSONDecodeError) as exc:
+                return {
+                    "valid": False,
+                    "entries_checked": idx,
+                    "reason": f"verification_error_at_seq_{idx}: {exc}",
+                }
+
+        return {"valid": True, "entries_checked": len(lines), "head_hash": expected_prev}
+
+    def verify_ledger_integrity(self) -> tuple[bool, str]:
+        """Backward-compatible tuple wrapper around verify_chain()."""
+        report = self.verify_chain()
+        if report.get("valid"):
+            return True, f"Ledger integrity verified successfully ({report.get('entries_checked', 0)} entries)."
+        return False, str(report.get("reason", "Integrity check failed."))

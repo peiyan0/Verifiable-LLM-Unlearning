@@ -1,10 +1,17 @@
-"""Unlearning engine with REAL parameter updates (ds.md F3/A2/A3).
+"""Unlearning engine with REAL parameter updates (ds.md F3/A2/A3, CSR Phases 2-3).
 
 The previous draft's methods were ``print()`` stubs that returned the model
 unchanged, so every timing and "unlearning" claim built on them was meaningless.
 Each method here performs actual gradient steps on actual parameters and returns
 a machine-readable record of what it did (steps, loss deltas, wall-clock time,
-peak memory) which the sweep writes to the ledger.
+peak VRAM via ``torch.cuda.max_memory_allocated()``) which the sweep writes to
+the ledger.
+
+CSR additions (Phases 2-3, E2-E4, E6):
+* ``run_exact_retrain``  - E6 gold-standard / fallback: fresh LoRA trained strictly on D_retain.
+* ``run_ga_dp``          - GA-DP baseline: gradient ascent applied to a DP-trained base.
+* Configurable DP2U epochs / epsilon (fixes the 1-epoch under-unlearning seen in the pilot).
+* Wall-clock timing and peak-VRAM logging on every run.
 
 Backends
 --------
@@ -20,15 +27,301 @@ measured (no inherited-budget hand-waving).
 from __future__ import annotations
 
 import math
+import random
 import time
+from dataclasses import asdict, dataclass
+from typing import Any, Dict, List, Optional
 
+import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-from .paths import load_config
+try:  # package import (tests/scripts) or flat execution (Colab `%%writefile` cells)
+    from .paths import load_config
+except ImportError:  # pragma: no cover
+    from paths import load_config  # type: ignore
+
+
+# --------------------------------------------------------------------- helpers
+@dataclass
+class RunMetrics:
+    """Machine-readable record emitted by every functional CSR run API."""
+    method: str
+    seed: int
+    epsilon_target: Optional[float]
+    epsilon_accounted: Optional[float]
+    delta: Optional[float]
+    sigma_noise_multiplier: Optional[float]
+    steps: int
+    wall_clock_s: float
+    peak_gpu_mb: float
+    backend: str
+
+
+def set_all_seeds(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def _reset_gpu_peak_memory() -> None:
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
+
+
+def _read_gpu_peak_mb() -> float:
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+        return round(torch.cuda.max_memory_allocated() / (1024 ** 2), 2)
+    return 0.0
+
+
+def attach_lora(base_model, lora_cfg: Dict[str, Any]):
+    """Wrap a base causal LM with the CSR LoRA configuration (r=8, alpha=16)."""
+    from peft import LoraConfig, get_peft_model
+
+    config = LoraConfig(
+        r=lora_cfg["r"],
+        lora_alpha=lora_cfg["alpha"],
+        lora_dropout=lora_cfg["dropout"],
+        target_modules=lora_cfg["target_modules"],
+        bias="none",
+        task_type="CAUSAL_LM",
+    )
+    return get_peft_model(base_model, config)
+
+
+def run_standard_finetune(
+    model,
+    dataloader: DataLoader,
+    lr: float = 2e-4,
+    epochs: int = 3,
+    seed: int = 42,
+    method_name: str = "FineTune_PositiveControl",
+    device: str = "cuda",
+) -> RunMetrics:
+    """Used for E1 Positive Control (balanced forget+retain) and E6 Exact Retrain (retain only)."""
+    set_all_seeds(seed)
+    model.to(device).train()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
+
+    _reset_gpu_peak_memory()
+    t0 = time.perf_counter()
+    steps = 0
+
+    for _ in range(epochs):
+        for batch in dataloader:
+            optimizer.zero_grad()
+            outputs = model(
+                input_ids=batch["input_ids"].to(device),
+                attention_mask=batch["attention_mask"].to(device),
+                labels=batch["labels"].to(device),
+            )
+            outputs.loss.backward()
+            optimizer.step()
+            steps += 1
+
+    return RunMetrics(
+        method=method_name,
+        seed=seed,
+        epsilon_target=None,
+        epsilon_accounted=None,
+        delta=None,
+        sigma_noise_multiplier=None,
+        steps=steps,
+        wall_clock_s=round(time.perf_counter() - t0, 2),
+        peak_gpu_mb=_read_gpu_peak_mb(),
+        backend="pytorch-adamw",
+    )
+
+
+def run_exact_retrain(
+    fresh_lora_model,
+    retain_loader: DataLoader,
+    lr: float = 2e-4,
+    epochs: int = 3,
+    seed: int = 42,
+    device: str = "cuda",
+) -> RunMetrics:
+    """E6 Gold Standard / Fallback: train a fresh LoRA adapter strictly on D_retain."""
+    return run_standard_finetune(
+        model=fresh_lora_model,
+        dataloader=retain_loader,
+        lr=lr,
+        epochs=epochs,
+        seed=seed,
+        method_name="Exact_Retrain_E6",
+        device=device,
+    )
+
+
+def run_gradient_ascent(
+    model,
+    forget_loader: DataLoader,
+    retain_loader: DataLoader,
+    lr: float = 5e-5,
+    epochs: int = 1,
+    retain_weight: float = 0.5,
+    seed: int = 42,
+    method_name: str = "Gradient_Ascent",
+    device: str = "cuda",
+) -> RunMetrics:
+    """Standard GA (and GA-DP when initialised from a DP-trained base checkpoint)."""
+    set_all_seeds(seed)
+    model.to(device).train()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
+
+    _reset_gpu_peak_memory()
+    t0 = time.perf_counter()
+    steps = 0
+    retain_iter = iter(retain_loader)
+
+    for _ in range(epochs):
+        for f_batch in forget_loader:
+            try:
+                r_batch = next(retain_iter)
+            except StopIteration:
+                retain_iter = iter(retain_loader)
+                r_batch = next(retain_iter)
+
+            optimizer.zero_grad()
+            f_loss = model(
+                input_ids=f_batch["input_ids"].to(device),
+                attention_mask=f_batch["attention_mask"].to(device),
+                labels=f_batch["labels"].to(device),
+            ).loss
+            r_loss = model(
+                input_ids=r_batch["input_ids"].to(device),
+                attention_mask=r_batch["attention_mask"].to(device),
+                labels=r_batch["labels"].to(device),
+            ).loss
+
+            # Ascend on forget loss, descend on retain loss
+            loss = -f_loss + retain_weight * r_loss
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            steps += 1
+
+    return RunMetrics(
+        method=method_name,
+        seed=seed,
+        epsilon_target=None,
+        epsilon_accounted=None,
+        delta=None,
+        sigma_noise_multiplier=None,
+        steps=steps,
+        wall_clock_s=round(time.perf_counter() - t0, 2),
+        peak_gpu_mb=_read_gpu_peak_mb(),
+        backend="pytorch-ga",
+    )
+
+
+def run_dp2unlearning(
+    model,
+    retain_loader: DataLoader,
+    target_epsilon: float = 4.0,
+    target_delta: float = 1e-5,
+    max_grad_norm: float = 1.0,
+    lr: float = 1e-4,
+    epochs: int = 3,
+    seed: int = 42,
+    device: str = "cuda",
+) -> RunMetrics:
+    """DP2Unlearning via Opacus DP-SGD over D_retain with RDP accounting.
+
+    Epochs and epsilon are configurable from ``configs/csr_sweep_config.json``
+    (the pilot's single-epoch DP2U under-unlearned the forget set; the CSR sweep
+    runs 3 epochs at eps in {1.0, 2.0, 4.0}, delta = 1e-5).
+    """
+    set_all_seeds(seed)
+    model.to(device).train()
+    trainable_params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(trainable_params, lr=lr)
+
+    from opacus import PrivacyEngine
+
+    privacy_engine = PrivacyEngine()
+    model_dp, opt_dp, loader_dp = privacy_engine.make_private_with_epsilon(
+        module=model,
+        optimizer=optimizer,
+        data_loader=retain_loader,
+        epochs=epochs,
+        target_epsilon=target_epsilon,
+        target_delta=target_delta,
+        max_grad_norm=max_grad_norm,
+    )
+
+    _reset_gpu_peak_memory()
+    t0 = time.perf_counter()
+    steps = 0
+
+    for _ in range(epochs):
+        for batch in loader_dp:
+            opt_dp.zero_grad()
+            outputs = model_dp(
+                input_ids=batch["input_ids"].to(device),
+                attention_mask=batch["attention_mask"].to(device),
+                labels=batch["labels"].to(device),
+            )
+            outputs.loss.backward()
+            opt_dp.step()
+            steps += 1
+
+    eps_achieved = float(privacy_engine.get_epsilon(target_delta))
+    sigma = float(opt_dp.noise_multiplier)
+
+    return RunMetrics(
+        method="DP2Unlearning",
+        seed=seed,
+        epsilon_target=target_epsilon,
+        epsilon_accounted=round(eps_achieved, 4),
+        delta=target_delta,
+        sigma_noise_multiplier=round(sigma, 4),
+        steps=steps,
+        wall_clock_s=round(time.perf_counter() - t0, 2),
+        peak_gpu_mb=_read_gpu_peak_mb(),
+        backend="opacus-dp-sgd",
+    )
+
+
+def run_ga_dp(
+    dp_base_model,
+    forget_loader: DataLoader,
+    retain_loader: DataLoader,
+    dp_base_epsilon: float = 4.0,
+    lr: float = 5e-5,
+    epochs: int = 1,
+    retain_weight: float = 0.5,
+    seed: int = 42,
+    device: str = "cuda",
+) -> RunMetrics:
+    """GA-DP baseline: Gradient Ascent applied to a DP-trained base checkpoint."""
+    metrics = run_gradient_ascent(
+        model=dp_base_model,
+        forget_loader=forget_loader,
+        retain_loader=retain_loader,
+        lr=lr,
+        epochs=epochs,
+        retain_weight=retain_weight,
+        seed=seed,
+        method_name="GA_DP",
+        device=device,
+    )
+    metrics.epsilon_target = dp_base_epsilon
+    return metrics
 
 
 class UnlearningEngine:
+    """Class-based engine used by the Assignment-2 pilot scripts/tests.
+
+    Kept intact for backward compatibility with ``scripts/run_pilot_audit.py``,
+    ``experiments/*`` and the A2 test suite; the CSR sweep (Phase 2+) drives the
+    functional APIs above instead.
+    """
     def __init__(self, model, tokenizer, forget_dataset, retain_dataset, device=None, config=None):
         self.model = model
         self.tokenizer = tokenizer

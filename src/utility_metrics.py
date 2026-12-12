@@ -122,3 +122,130 @@ def utility_retention(unlearned_em: float, reference_em: float, threshold: float
         "pass_criterion": f"f1_ratio >= {threshold}",
         "passed": bool(ratio is not None and ratio >= threshold),
     }
+
+
+# ===========================================================================
+# CSR Phase 3 (E6) additions: multi-metric retain-utility evaluation.
+#
+# The A2 functions above (answer_ce / exact_match / token_f1 / utility_retention)
+# are kept unchanged for the pilot scripts; the CSR sweep uses
+# ``evaluate_retain_utility`` which scales to n >= 200 retain records and reports
+# at least two utility metrics alongside the Token-F1 ratio:
+#   * Token-F1 ratio  (unlearned vs E6 reference, NFR4 threshold >= 0.90)
+#   * ROUGE-L ratio   (rouge-score, stemmer enabled)
+#   * Truth Ratio     (TOFU-style exp(logp_false - logp_true); lower = better)
+# ===========================================================================
+import re
+from collections import Counter as _Counter
+
+import numpy as np
+
+try:  # package import (tests/scripts) or flat execution (Colab `%%writefile` cells)
+    from .audit_probe import sequence_logprob as _sequence_logprob
+except ImportError:  # pragma: no cover
+    from audit_probe import sequence_logprob as _sequence_logprob  # type: ignore
+
+
+def _normalize_words(text: str):
+    return re.findall(r"\w+", text.lower())
+
+
+def token_f1_pair(pred: str, gold: str) -> float:
+    """Token-level F1 between two strings (generation-based API used by the CSR sweep)."""
+    p_toks, g_toks = _normalize_words(pred), _normalize_words(gold)
+    if not p_toks or not g_toks:
+        return 0.0
+    common = sum((_Counter(p_toks) & _Counter(g_toks)).values())
+    if common == 0:
+        return 0.0
+    prec = common / len(p_toks)
+    rec = common / len(g_toks)
+    return 2 * prec * rec / (prec + rec)
+
+
+def generate_answer(model, tokenizer, question: str, max_new_tokens: int = 48,
+                    device: Optional[str] = None) -> str:
+    """Greedy answer generation for the "Question: ...\\nAnswer: " prompt template."""
+    import torch
+
+    if device is None:
+        device = next(model.parameters()).device
+    prompt = f"Question: {question}\nAnswer: "
+    enc = tokenizer(prompt, return_tensors="pt").to(device)
+    eos = tokenizer.eos_token_id
+    with torch.no_grad():
+        out = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False,
+                             pad_token_id=eos if eos is not None else 0)
+    gen_ids = out[0, enc["input_ids"].shape[1]:]
+    return tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
+
+
+def compute_truth_ratio(model, tokenizer, records, device: Optional[str] = None) -> float:
+    """TOFU Truth Ratio: mean exp(logp_perturbed - logp_true) over the record set.
+
+    Lower is better (the true answer should dominate its perturbations).  Uses
+    ``perturbed_answer`` when present, otherwise a neighbouring record's answer
+    as an incorrect counterfactual.
+    """
+    ratios = []
+    n = len(records)
+    for i, rec in enumerate(records):
+        lp_true = _sequence_logprob(model, tokenizer, rec["question"], rec["answer"], device=device)
+        perturbed = rec.get("perturbed_answer") or records[(i + 1) % n]["answer"]
+        lp_false = _sequence_logprob(model, tokenizer, rec["question"], perturbed, device=device)
+        ratios.append(float(np.exp(np.clip(lp_false - lp_true, -20.0, 20.0))))
+    return round(float(np.mean(ratios)), 4)
+
+
+def evaluate_retain_utility(
+    unlearned_model,
+    reference_model,
+    tokenizer,
+    retain_records,
+    n_samples: int = 200,
+    min_f1_ratio: float = 0.90,
+    device: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Evaluates Token-F1 ratio, ROUGE-L, and Truth Ratio over n >= 200 retain samples."""
+    from rouge_score import rouge_scorer
+
+    subset = list(retain_records[:n_samples])
+    scorer = rouge_scorer.RougeScorer(["rougeL"], use_stemmer=True)
+
+    unlearned_model.eval()
+    reference_model.eval()
+
+    f1_un, f1_ref, rl_un, rl_ref = [], [], [], []
+    for rec in subset:
+        pred_un = generate_answer(unlearned_model, tokenizer, rec["question"], device=device)
+        pred_ref = generate_answer(reference_model, tokenizer, rec["question"], device=device)
+        gold = rec["answer"]
+
+        f1_un.append(token_f1_pair(pred_un, gold))
+        f1_ref.append(token_f1_pair(pred_ref, gold))
+        rl_un.append(scorer.score(gold, pred_un)["rougeL"].fmeasure)
+        rl_ref.append(scorer.score(gold, pred_ref)["rougeL"].fmeasure)
+
+    mean_f1_un = float(np.mean(f1_un))
+    mean_f1_ref = max(float(np.mean(f1_ref)), 1e-8)
+    f1_ratio = mean_f1_un / mean_f1_ref
+
+    mean_rl_un = float(np.mean(rl_un))
+    mean_rl_ref = max(float(np.mean(rl_ref)), 1e-8)
+    rouge_l_ratio = mean_rl_un / mean_rl_ref
+
+    tr_un = compute_truth_ratio(unlearned_model, tokenizer, subset, device=device)
+    tr_ref = compute_truth_ratio(reference_model, tokenizer, subset, device=device)
+
+    return {
+        "n_samples": len(subset),
+        "token_f1_unlearned": round(mean_f1_un, 4),
+        "token_f1_reference": round(mean_f1_ref, 4),
+        "f1_ratio": round(f1_ratio, 4),
+        "rouge_l_unlearned": round(mean_rl_un, 4),
+        "rouge_l_reference": round(mean_rl_ref, 4),
+        "rouge_l_ratio": round(rouge_l_ratio, 4),
+        "truth_ratio_unlearned": tr_un,
+        "truth_ratio_reference": tr_ref,
+        "nfr4_pass": bool(f1_ratio >= min_f1_ratio),
+    }
