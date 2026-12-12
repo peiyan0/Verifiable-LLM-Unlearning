@@ -1,0 +1,48 @@
+{
+  "model_name": "microsoft/phi-1_5",
+  "dataset_name": "locuslab/TOFU",
+  "author_split": {
+    "forget_authors": 10,
+    "retain_authors": 180,
+    "holdout_authors": 10,
+    "records_per_author": 20
+  },
+  "seeds": [42, 101, 202, 303, 404, 505],
+  "lora": {
+    "r": 8,
+    "alpha": 16,
+    "dropout": 0.05,
+    "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj"]
+  },
+  "training": {
+    "ft_lr": 2e-4,
+    "ft_epochs": 3,
+    "batch_size": 4,
+    "max_length": 256
+  },
+  "unlearning": {
+    "ga_lr": 5e-5,
+    "ga_epochs": 1,
+    "ga_retain_weight": 0.5,
+    "dp2u_epsilons": [1.0, 2.0, 4.0],
+    "dp2u_delta": 1e-5,
+    "dp2u_max_grad_norm": 1.0,
+    "dp2u_lr": 1e-4,
+    "dp2u_epochs": 3,
+    "ga_dp_epsilon": 4.0
+  },
+  "evaluation": {
+    "utility_n_samples": 200,
+    "bootstrap_replicates": 1000,
+    "hamiatcm_num_queries": 5,
+    "positive_control_min_auc": 0.75,
+    "pr2_equivalence_band": 0.10,
+    "nfr4_min_f1_ratio": 0.90
+  },
+  "paths": {
+    "results_dir": "results",
+    "figures_dir": "results/figures",
+    "checkpoints_dir": "/content/drive/MyDrive/verifiable_unlearning/checkpoints",
+    "ledger_path": "src/audit_ledger.json"
+  }
+}
