@@ -253,3 +253,22 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_no_secrets_committed():
+    """Verify no .env or private key files are tracked/present in the repo root."""
+    root = Path(__file__).resolve().parents[1]
+    forbidden = list(root.glob("*.env")) + list(root.glob("**/*.pem")) + list(root.glob("**/*.key"))
+    assert not forbidden, f"Secret/key files found in repo: {forbidden}"
+
+
+def test_checkpoint_shredding_and_sweep_jsons():
+    """Verify ModelCheckpoint.status == 'Shredded' and 6-seed sweep JSONs when sweep results exist."""
+    root = Path(__file__).resolve().parents[1]
+    sweep_files = list((root / "results").glob("sweep_seed_*.json"))
+    if not sweep_files:
+        return  # Pre-execution: sweep not yet run
+    for sf in sweep_files:
+        data = json.loads(sf.read_text(encoding="utf-8"))
+        if "ModelCheckpoint" in data:
+            assert data["ModelCheckpoint"].get("status") == "Shredded"

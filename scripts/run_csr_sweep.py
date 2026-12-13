@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.audit_logger import CryptographicAuditLogger
+from src.retention import shred_checkpoint
 from src.audit_probe import compute_hamiatcm_scores, evaluate_audit_metrics
 from src.tofu_data import build_dataloader, read_cache
 from src.trust_boundary import TrustBoundaryProxy
@@ -263,6 +264,13 @@ def _run_or_load_experiment(
         "utility": util_res,
     }
     run_file.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+    pr2_band = float(eval_cfg.get("pr2_band", 0.10))
+    auc_val = audit_res.get("auc")
+    pr2_pass = auc_val is not None and abs(float(auc_val) - 0.5) <= pr2_band
+    if method == "exact_retrain" or (pr2_pass and bool(util_res.get("nfr4_pass"))):
+        shred_info = shred_checkpoint(ckpt_dir)
+        record["ModelCheckpoint"] = shred_info
+        run_file.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
     eps_tag = f"eps{epsilon}" if epsilon is not None else "na"
     sweep_json = ROOT / "results" / f"sweep_seed_{seed}_{method}_{eps_tag}.json"
     sweep_json.parent.mkdir(parents=True, exist_ok=True)

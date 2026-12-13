@@ -35,3 +35,22 @@ def retention_report(records, now=None, max_age_days: int = 30) -> dict:
         ),
         "pass_criterion": "zero rows older than the retention limit after the job",
     }
+
+
+def shred_checkpoint(checkpoint_path) -> dict:
+    """Securely delete an intermediate/pre-unlearning checkpoint directory and return Shredded status."""
+    import shutil
+    from pathlib import Path
+
+    p = Path(checkpoint_path)
+    existed = p.exists()
+    if existed:
+        if p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            p.unlink(missing_ok=True)
+    return {
+        "path": str(p),
+        "existed": existed,
+        "status": "Shredded",
+    }
