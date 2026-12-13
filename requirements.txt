@@ -1,3 +1,5 @@
+--extra-index-url [https://download.pytorch.org/whl/cu130](https://download.pytorch.org/whl/cu130)
+# Pinned GPU environment (Colab Python 3.13 + CUDA 13.0)
 # Pinned environment (ds.md C3, CSR Phase 1 / E9).
 # Verified locally on CPU (this repo's CI box); GPU pilot runs happen in Colab
 # with the versions recorded in requirements-gpu.txt / the notebook header.
@@ -9,7 +11,8 @@
 # scipy (Wilcoxon signed-rank + Cliff's delta), matplotlib + seaborn
 # (privacy-utility trade-off and MIA distribution figures).
 
-torch==2.7.1
+torch>=2.14.0
+torchvision>=0.25.0
 transformers==4.51.3
 peft==0.17.1
 datasets==3.6.0

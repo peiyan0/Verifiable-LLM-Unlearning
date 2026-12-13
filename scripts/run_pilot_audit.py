@@ -40,7 +40,7 @@ import torch  # noqa: E402
 
 from src.audit_logger import CryptographicAuditLogger  # noqa: E402
 from src.audit_probe import evaluate_audit_metrics, write_audit_result  # noqa: E402
-from src.cert_signer import build_certificate, load_or_create_dev_key  # noqa: E402
+from src.cert_signer import build_certificate, load_or_create_ed25519_keypair  # noqa: E402
 from src.paths import RESULTS_DIR, load_config, save_json  # noqa: E402
 from src.tofu_data import read_cache  # noqa: E402
 from src.trust_boundary_proxy import SecurityError, TrustBoundaryProxy  # noqa: E402
@@ -51,6 +51,7 @@ from src import utility_metrics  # noqa: E402
 def parse_args():
     cfg = load_config()
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config", default=None, help="optional path to pilot_config.json")
     p.add_argument("--model", default=os.environ.get("PILOT_BASE_MODEL",
                      "microsoft/phi-1.5"))
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -278,7 +279,7 @@ def main():
                                       "evidence": "results/utility_eval.json"})
 
     # ---- Signed certificate from REAL results only (A4/A5).
-    key, key_id = load_or_create_dev_key()
+    priv_key, _ = load_or_create_ed25519_keypair()
     real_metrics = {
         "positive_control": {"MIA_AUC": ft_audit["MIA_AUC"],
                              "author_clustered_ci": ft_audit["author_clustered_ci"]},
@@ -293,20 +294,20 @@ def main():
         "tpr_at_1pct_fpr_limit": cfg["audit"]["tpr_at_1pct_fpr_pass_max"],
     }
     try:
-        cert = build_certificate(real_metrics, key, key_id)
+        cert = build_certificate(real_metrics, private_key=priv_key)
         save_json("pilot_certificate.json", cert)
         logger.log_event("CERTIFICATE_ISSUED", {"certificate_id":
-                                                cert["certificate_metadata"]["certificate_id"],
-                                                "verdict": cert["verdict"]})
-        print(f"[cert] verdict={cert['verdict']} -> results/pilot_certificate.json")
+                                                cert["claims"]["certificate_id"],
+                                                "verdict": cert["claims"]["verdict"]})
+        print(f"[cert] verdict={cert['claims']['verdict']} -> results/pilot_certificate.json")
     except AssertionError as exc:
         # Honest failure: cannot certify (e.g. positive control below threshold).
         logger.log_event("CERTIFICATE_REFUSED", {"reason": str(exc)})
         print(f"[cert] REFUSED: {exc}", file=sys.stderr)
         return 2
 
-    ok, msg = logger.verify_ledger_integrity()
-    print(f"[ledger] integrity verified={ok}: {msg}")
+    res = logger.verify_chain()
+    print(f"[ledger] integrity verified={res['valid']}: {res['entries_checked']} entries checked")
     return 0
 
 

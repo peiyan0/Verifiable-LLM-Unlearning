@@ -48,7 +48,11 @@ class TestBootstrap(unittest.TestCase):
 
 
 class TestCertSigner(unittest.TestCase):
-    KEY = b"\x11" * 32
+    def setUp(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        self.priv = Ed25519PrivateKey.generate()
+        self.pub = self.priv.public_key()
+        self.other_pub = Ed25519PrivateKey.generate().public_key()
 
     def _metrics(self, pc=0.9, dp_auc=0.5, tpr=0.01):
         return {
@@ -60,43 +64,47 @@ class TestCertSigner(unittest.TestCase):
         }
 
     def test_sign_verify_roundtrip(self):
-        cert = sign_certificate({"verdict": "PASS"}, self.KEY, "k1")
-        self.assertEqual(cert["signature"]["alg"], "HMAC-SHA-256")
-        self.assertEqual(cert["signature"]["key_id"], "k1")
-        self.assertTrue(verify_certificate(cert, self.KEY))
+        cert = sign_certificate({"verdict": "PASS"}, private_key=self.priv)
+        self.assertEqual(cert["signature"]["algorithm"], "Ed25519")
+        self.assertTrue(verify_certificate(cert, public_key=self.pub))
 
     def test_tamper_detected(self):
-        cert = sign_certificate({"verdict": "PASS", "n": 1}, self.KEY, "k1")
-        cert["n"] = 2
-        self.assertFalse(verify_certificate(cert, self.KEY))
+        cert = sign_certificate({"verdict": "PASS", "n": 1}, private_key=self.priv)
+        cert["claims"]["n"] = 2
+        self.assertFalse(verify_certificate(cert, public_key=self.pub))
 
     def test_wrong_key_rejected(self):
-        cert = sign_certificate({"verdict": "PASS"}, self.KEY, "k1")
-        self.assertFalse(verify_certificate(cert, b"\x22" * 32))
+        cert = sign_certificate({"verdict": "PASS"}, private_key=self.priv)
+        self.assertFalse(verify_certificate(cert, public_key=self.other_pub))
 
     def test_refuses_weak_positive_control(self):
         """F10 guard: cannot certify when the probe never detected membership."""
         with self.assertRaises(AssertionError):
-            build_certificate(self._metrics(pc=0.6), self.KEY, "k1")
+            build_certificate(self._metrics(pc=0.6), private_key=self.priv)
 
     def test_fail_verdict_on_leakage(self):
-        cert = build_certificate(self._metrics(dp_auc=0.7), self.KEY, "k1")
-        self.assertEqual(cert["verdict"], "FAIL")
-        self.assertTrue(verify_certificate(cert, self.KEY))
+        cert = build_certificate(self._metrics(dp_auc=0.7), private_key=self.priv)
+        self.assertEqual(cert["claims"]["verdict"], "FAIL")
+        self.assertTrue(verify_certificate(cert, public_key=self.pub))
 
 
 class TestLedger(unittest.TestCase):
     def test_chain_and_tamper(self):
+        import json
         with tempfile.TemporaryDirectory() as td:
-            logger = CryptographicAuditLogger(Path(td) / "l.json")
+            log_path = Path(td) / "l.jsonl"
+            logger = CryptographicAuditLogger(log_path)
             logger.log_event("E1", {"a": 1})
             logger.log_event("E2", {"b": 2})
-            ok, _ = logger.verify_ledger_integrity()
-            self.assertTrue(ok)
-            logger.ledger[1]["payload"]["a"] = 999
-            ok2, msg = logger.verify_ledger_integrity()
-            self.assertFalse(ok2)
-            self.assertIn("Modified content", msg)
+            res = logger.verify_chain()
+            self.assertTrue(res["valid"])
+            lines = log_path.read_text(encoding="utf-8").splitlines()
+            rec = json.loads(lines[0])
+            rec["payload"]["a"] = 999
+            lines[0] = json.dumps(rec)
+            log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            res2 = logger.verify_chain()
+            self.assertFalse(res2["valid"])
 
 
 class TestTrustBoundary(unittest.TestCase):
