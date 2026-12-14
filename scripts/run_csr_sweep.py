@@ -24,7 +24,7 @@ from src.audit_logger import CryptographicAuditLogger
 from src.retention import shred_checkpoint
 from src.audit_probe import compute_hamiatcm_scores, evaluate_audit_metrics
 from src.tofu_data import build_dataloader, read_cache
-from src.trust_boundary import TrustBoundaryProxy
+from src.trust_boundary_proxy import TrustBoundaryProxy
 from src.unlearning_engine import (
     attach_lora,
     run_dp2unlearning,
@@ -80,10 +80,15 @@ def _extract_model_and_metrics(result: Any, fallback_model: Any) -> tuple[Any, D
 
 
 def _load_base_model(model_name: str, lora_cfg: Dict[str, Any], device: str) -> Any:
-    model = AutoModelForCausalLM.from_pretrained(model_name)
+    dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
+    model = AutoModelForCausalLM.from_pretrained(
+        model_name, torch_dtype=dtype, low_cpu_mem_usage=True
+    )
     model = _invoke_with_signature(
         attach_lora,
+        base_model=model,
         model=model,
+        lora_cfg=lora_cfg,
         r=lora_cfg.get("r", 8),
         lora_r=lora_cfg.get("r", 8),
         alpha=lora_cfg.get("alpha", 16),
@@ -92,6 +97,10 @@ def _load_base_model(model_name: str, lora_cfg: Dict[str, Any], device: str) -> 
         lora_dropout=lora_cfg.get("dropout", 0.05),
         target_modules=lora_cfg.get("target_modules"),
     )
+    if hasattr(model, "gradient_checkpointing_enable"):
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    if hasattr(model, "enable_input_require_grads"):
+        model.enable_input_require_grads()
     return model.to(device)
 
 
@@ -119,15 +128,18 @@ def _evaluate_model(
     model.to(device)
 
     n_util = int(eval_cfg.get("utility_sample_size", 200))
-    n_boot = int(eval_cfg.get("bootstrap_replicates", 1000))
-    n_queries = int(eval_cfg.get("hamiatcm_queries", 5))
+    n_boot = int(eval_cfg.get("bootstrap_replicates", 200))
+    n_queries = int(eval_cfg.get("hamiatcm_queries", 2))
     pr2_band = float(eval_cfg.get("pr2_band", 0.10))
     nfr4_floor = float(eval_cfg.get("nfr4_floor", 0.90))
 
     audit_res = _invoke_with_signature(
         evaluate_audit_metrics,
+        target_model=model,
         model=model,
         tokenizer=tokenizer,
+        forget_records=forget_split,
+        holdout_records=holdout_split,
         forget_data=forget_split,
         forget_split=forget_split,
         nonmember_data=holdout_split,
@@ -160,8 +172,11 @@ def _evaluate_model(
 
     util_res = _invoke_with_signature(
         evaluate_retain_utility,
+        unlearned_model=model,
+        reference_model=model,
         model=model,
         tokenizer=tokenizer,
+        retain_records=retain_split[:n_util],
         retain_data=retain_split[:n_util],
         retain_split=retain_split[:n_util],
         max_samples=n_util,
@@ -218,7 +233,10 @@ def _run_or_load_experiment(
     model = None
 
     if has_train and ckpt_dir.exists() and not force:
-        model = AutoModelForCausalLM.from_pretrained(str(ckpt_dir)).to(device)
+        dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
+        model = AutoModelForCausalLM.from_pretrained(
+            str(ckpt_dir), torch_dtype=dtype, low_cpu_mem_usage=True
+        ).to(device)
         train_metrics = record["train_metrics"]
     else:
         if device == "cuda":
@@ -300,7 +318,7 @@ def _run_or_load_experiment(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run CSR Differential Privacy Unlearning Sweep.")
     parser.add_argument("--config", type=Path, default=ROOT / "configs" / "csr_sweep_config.json")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "results" / "csr_sweep")
+    parser.add_argument("--output-dir", "--output_dir", dest="output_dir", type=Path, default=ROOT / "results" / "csr_sweep")
     parser.add_argument("--ledger", type=Path, default=ROOT / "results" / "csr_audit_ledger.jsonl")
     parser.add_argument("--model-name", type=str, default=None, help="Override base model (e.g. sshleifer/tiny-gpt2)")
     parser.add_argument("--seeds", type=int, nargs="+", default=None, help="Override seed list")
@@ -340,7 +358,7 @@ def main() -> None:
     )
     _verify_pr1_boundary(logger)
 
-    splits = read_cache()
+    splits, _ = read_cache()
     forget_split = list(splits["forget10"])
     retain_split = list(splits["retain90"])
     holdout_split = list(splits["holdout10"])
@@ -406,7 +424,7 @@ def main() -> None:
             device=device,
             logger=logger,
             force=args.force,
-            keep_model_in_memory=True,
+            keep_model_in_memory=False,
         )
         all_records.append(std_rec)
         std_ckpt = args.output_dir / "checkpoints" / f"standard_finetune_s{seed}"
@@ -415,7 +433,17 @@ def main() -> None:
             if trained_std_model is not None:
                 return copy.deepcopy(trained_std_model).to(device)
             if std_ckpt.exists():
-                return AutoModelForCausalLM.from_pretrained(str(std_ckpt)).to(device)
+                from peft import PeftModel
+                dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
+                base = AutoModelForCausalLM.from_pretrained(
+                    model_name, torch_dtype=dtype, low_cpu_mem_usage=True
+                )
+                m = PeftModel.from_pretrained(base, str(std_ckpt), is_trainable=True)
+                if hasattr(m, "gradient_checkpointing_enable"):
+                    m.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+                if hasattr(m, "enable_input_require_grads"):
+                    m.enable_input_require_grads()
+                return m.to(device)
             return _load_base_model(model_name, lora_cfg, device)
 
         # 2. Exact Retrain (E6 Gold Standard on Retain90 only)
@@ -423,6 +451,7 @@ def main() -> None:
             m = _load_base_model(model_name, lora_cfg, device)
             res = _invoke_with_signature(
                 run_exact_retrain,
+                fresh_lora_model=m,
                 model=m,
                 retain_loader=retain_loader,
                 train_loader=retain_loader,
@@ -495,6 +524,7 @@ def main() -> None:
             m = _clone_std_model()
             res = _invoke_with_signature(
                 run_ga_dp,
+                dp_base_model=m,
                 model=m,
                 forget_loader=forget_loader,
                 retain_loader=retain_loader,

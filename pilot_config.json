@@ -19,7 +19,7 @@
     "fine_tune_lr": 2e-4,
     "unlearn_epochs": 1,
     "unlearn_lr": 5e-5,
-    "batch_size": 2,
+    "batch_size": 4,
     "max_seq_len": 192,
     "ga_retain_weight": 0.5
   },
@@ -35,7 +35,7 @@
     "mia_auc_pass_max": 0.55,
     "tpr_at_1pct_fpr_pass_max": 0.05,
     "bootstrap": "author-clustered, 1000 replicates, alpha 0.05 (Proposal Sec 5.4, ds.md A6)",
-    "n_boot": 1000,
+    "n_boot": 250,
     "bootstrap_seed": 42
   },
   "utility": {

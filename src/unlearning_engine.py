@@ -84,10 +84,10 @@ def attach_lora(base_model, lora_cfg: Dict[str, Any]):
     from peft import LoraConfig, get_peft_model
 
     config = LoraConfig(
-        r=lora_cfg["r"],
-        lora_alpha=lora_cfg["alpha"],
-        lora_dropout=lora_cfg["dropout"],
-        target_modules=lora_cfg["target_modules"],
+        r=lora_cfg.get("r", 8),
+        lora_alpha=lora_cfg.get("alpha", 16),
+        lora_dropout=lora_cfg.get("dropout", 0.05),
+        target_modules=lora_cfg.get("target_modules", ["q_proj", "k_proj", "v_proj", "o_proj"]),
         bias="none",
         task_type="CAUSAL_LM",
     )
@@ -244,6 +244,9 @@ def run_dp2unlearning(
 
     from opacus import PrivacyEngine
 
+    if hasattr(model, "gradient_checkpointing_disable"):
+        model.gradient_checkpointing_disable()
+
     privacy_engine = PrivacyEngine()
     model_dp, opt_dp, loader_dp = privacy_engine.make_private_with_epsilon(
         module=model,
@@ -253,6 +256,7 @@ def run_dp2unlearning(
         target_epsilon=target_epsilon,
         target_delta=target_delta,
         max_grad_norm=max_grad_norm,
+        poisson_sampling=False,
     )
 
     _reset_gpu_peak_memory()
