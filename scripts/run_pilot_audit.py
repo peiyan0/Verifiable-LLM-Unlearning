@@ -55,7 +55,7 @@ def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config", default=None, help="optional path to pilot_config.json")
     p.add_argument("--model", default=os.environ.get("PILOT_BASE_MODEL",
-                     "microsoft/phi-1.5"))
+                     "microsoft/phi-2"))
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--bits", type=int, default=4, help="4-bit NF4 via bitsandbytes on GPU")
     p.add_argument("--n-forget", type=int, default=cfg["data"]["pilot_forget_records"])

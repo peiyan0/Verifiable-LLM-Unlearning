@@ -239,7 +239,7 @@ def generate_plots(df: pd.DataFrame, plots_dir: Path, pr2_band: float = 0.10, nf
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compute CSR stats and plots.")
-    parser.add_argument("--results", type=Path, default=ROOT / "results" / "csr_sweep" / "csr_sweep_results.json")
+    parser.add_argument("--results", type=Path, default=ROOT / "results" / "sweep_data" / "csr_sweep_results.json")
     parser.add_argument("--config", type=Path, default=ROOT / "configs" / "csr_sweep_config.json")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "results" / "csr_analysis")
     parser.add_argument("--figures-dir", type=Path, default=ROOT / "results" / "figures")
