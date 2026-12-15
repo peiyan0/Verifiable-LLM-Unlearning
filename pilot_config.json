@@ -23,7 +23,7 @@
     "fine_tune_lr": 0.0003,
     "unlearn_epochs": 1,
     "unlearn_lr": 5e-05,
-    "batch_size": 16,
+    "batch_size": 4,
     "max_seq_len": 192,
     "ga_retain_weight": 0.5
   },
