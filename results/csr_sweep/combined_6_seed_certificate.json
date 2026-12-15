@@ -1,0 +1,52 @@
+{
+  "certificate": {
+    "certificate_type": "combined_multi_seed_unlearning_certificate",
+    "model_name": "microsoft/phi-2",
+    "seeds": [
+      42,
+      101,
+      2023,
+      7,
+      123,
+      999
+    ],
+    "epsilons": [
+      1.0,
+      2.0,
+      4.0
+    ],
+    "delta": 1e-05,
+    "total_runs": 42,
+    "results_file": "results/csr_sweep/csr_sweep_results.json"
+  },
+  "ledger_entry": {
+    "seq": 3,
+    "timestamp_utc": "2026-12-17T17:10:59.329355+00:00",
+    "event_type": "combined_6_seed_certificate",
+    "payload": {
+      "certificate_type": "combined_multi_seed_unlearning_certificate",
+      "model_name": "microsoft/phi-2",
+      "seeds": [
+        42,
+        101,
+        2023,
+        7,
+        123,
+        999
+      ],
+      "epsilons": [
+        1.0,
+        2.0,
+        4.0
+      ],
+      "delta": 1e-05,
+      "total_runs": 42,
+      "results_file": "results/csr_sweep/csr_sweep_results.json"
+    },
+    "prev_hash": "ae343561d72f1ccfd6f2ee71450f069b3506350d10ca1fa1aac2a191c3ef7633",
+    "entry_hash": "9060c0fcf35ac744d02f1a9a0b8b9ebe002bcdb9a583f5c32853cbe0c5cfb151",
+    "signature_alg": "Ed25519",
+    "public_key_b64": "v6Hgs82nsR49BolqusiRyh6vSPJRPvVEKmAZ3ux+3gA=",
+    "signature_b64": "vUrO8jhkMhqspXuPNxUgF8RciKnch2otCzZJ6s4Xyqc5HckFBG8hLot3bwzbLfDvr+WgqIq7bcJWCck/NGRCCg=="
+  }
+}

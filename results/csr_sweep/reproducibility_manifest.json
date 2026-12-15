@@ -1,0 +1,15 @@
+{
+  "mode": "full_csr_sweep",
+  "ledger_verification": {
+    "valid": true,
+    "entries_checked": 2,
+    "head_hash": "ae343561d72f1ccfd6f2ee71450f069b3506350d10ca1fa1aac2a191c3ef7633"
+  },
+  "artifacts": {
+    "configs/csr_sweep_config.json": "51641eec2c8630ca014140dfc70eb499493a1a1e7d94296bd35858c51d5dc391",
+    "results/csr_sweep/csr_sweep_results.json": "b1294f9c910d6dac40afcddef87fcbb7d838810a2e31626342f959bda806fb57",
+    "results/csr_sweep/analysis/csr_summary_table.csv": "27fd57e238d8657f07542df072388c36f218f14331c9bfc53020f959fd411721",
+    "results/csr_sweep/analysis/csr_pairwise_wilcoxon_cliffs.json": "979e1f9f75bd661c5699302ffeaae4ede8b5d1165410fb44e2b8fa3f4e96c1c0",
+    "results/csr_sweep/csr_audit_ledger.jsonl": "7bc193274f35808b4e4160066022b7356c84d3a4de4117465d3c8691a0f5163f"
+  }
+}
