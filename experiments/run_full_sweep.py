@@ -10,7 +10,7 @@ def execute_matrix_sweep(model, tokenizer, ds_forget, ds_retain):
     tester = UnlearningSignificanceTester()
     
     # Sweep Parameters
-    seeds = [42, 101, 2023, 7, 88, 999]
+    seeds = [42, 101, 2023, 7, 123, 999]
     privacy_budgets = [2.0, 4.0, 8.0]
     methods = ["DP2Unlearning", "Gradient_Ascent", "PGU"]
     

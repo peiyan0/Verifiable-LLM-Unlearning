@@ -333,7 +333,7 @@ def main() -> None:
     device = _resolve_device(args.device)
 
     model_name = args.model_name or cfg.get("model_name", "microsoft/phi-2")
-    seeds: List[int] = args.seeds or cfg.get("seeds", [42, 101, 202, 303, 404, 505])
+    seeds: List[int] = args.seeds or cfg.get("seeds", [42, 101, 2023, 7, 123, 999])
     epsilons: List[float] = args.epsilons or cfg.get("epsilons", [1.0, 2.0, 4.0])
     delta: float = float(cfg.get("delta", 1e-5))
     lora_cfg: Dict[str, Any] = cfg.get("lora", {"r": 8, "alpha": 16})

@@ -1,5 +1,5 @@
 {
-  "model_name": "microsoft/phi-1_5",
+  "model_name": "microsoft/phi-2",
   "dataset_name": "locuslab/TOFU",
   "author_split": {
     "forget_authors": 10,
@@ -7,7 +7,7 @@
     "holdout_authors": 10,
     "records_per_author": 20
   },
-  "seeds": [42, 101, 202, 303, 404, 505],
+  "seeds": [42, 101, 2023, 7, 123, 999],
   "lora": {
     "r": 8,
     "alpha": 16,
