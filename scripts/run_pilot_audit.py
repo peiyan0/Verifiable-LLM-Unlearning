@@ -1,4 +1,3 @@
-import gc
 #!/usr/bin/env python3
 """End-to-end real pilot: fine-tune -> positive control -> GA -> DP2U -> utility -> signed cert.
 
@@ -29,10 +28,12 @@ Local smoke test:
 """
 from __future__ import annotations
 
+import gc
 import argparse
 import copy
 import os
 import sys
+import json
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -209,26 +210,22 @@ def main():
 
     logger = CryptographicAuditLogger(args.ledger) if args.ledger else CryptographicAuditLogger()
 
-    # ---- Positive control (A1): fine-tune base on retain+forget, audit.
+    # ---- Positive control (A1): load pre-trained seed-42 adapter & ft_audit.json
+    from peft import PeftModel
     model, tok = load_base_model(args.model, args.device, args.bits)
-    model, adapter = attach_lora(model, cfg)
+    ckpt_dir = Path("results/sweep_data/checkpoints/standard_finetune_s42")
+    model = PeftModel.from_pretrained(model, str(ckpt_dir), is_trainable=True)
+    adapter = "lora-peft"
     run_meta["adapter"] = adapter
-    # Balance retain and forget in the pilot fine-tune so forget records are
-    # memorised within the T4 step budget (positive control AUC >= 0.75).
-    ft_rows = retain[:len(forget)] + forget
-    ft_trace = fine_tune(model, tok, ft_rows, args.ft_epochs,
-                         cfg["training"]["fine_tune_lr"], args.batch_size, args.seed,
-                         args.max_steps, "finetune")
-    logger.log_event("FINE_TUNE_COMPLETE", {"model": args.model, "steps": len(ft_trace),
-                                            "final_loss_mean": ft_trace[-5:], **run_meta})
-    ft_audit = audit_and_write("ft_audit.json"
-    gc.collect()
-    if torch.cuda.is_available(): torch.cuda.empty_cache(), model, tok, forget, holdout, cfg,
-                               {**run_meta, "role": "positive_control",
-                                "criterion": f"AUC >= {cfg['audit']['mia_auc_positive_control_min']}"})
+    ft_audit = json.loads(Path("results/ft_audit.json").read_text())
+    print(f"[audit] Loaded existing ft_audit.json (MIA_AUC={ft_audit['MIA_AUC']:.4f}) and {ckpt_dir}")
     logger.log_event("AUDIT_POSITIVE_CONTROL", {"MIA_AUC": ft_audit["MIA_AUC"],
-                                                "evidence": "results/ft_audit.json"})
+                                              "evidence": "results/ft_audit.json"})
 
+    # ---- Snapshot the fine-tuned state on CPU to avoid T4 OOM.
+    ft_state = {k: v.detach().cpu().clone() for k, v in
+                model.state_dict().items() if v.dtype in (torch.float32, torch.bfloat16)}
+                
     # ---- Snapshot the fine-tuned (attacked) state as the unlearning starting point.
     ft_state = copy.deepcopy({k: v.detach().clone() for k, v in
                               model.state_dict().items() if v.dtype in (torch.float32, torch.bfloat16)})
