@@ -1,3 +1,4 @@
+import gc
 #!/usr/bin/env python3
 """End-to-end real pilot: fine-tune -> positive control -> GA -> DP2U -> utility -> signed cert.
 
@@ -77,7 +78,7 @@ def attach_lora(model, cfg):
     """Add LoRA adapters (proposal design). Falls back to full fine-tune."""
     try:
         from peft import LoraConfig, TaskType, get_peft_model
-        lora = LoraConfig(task_type=TaskType.CAUSAL_LM, r=8, lora_alpha=16, lora_dropout=0.05,
+        lora = LoraConfig(task_type=TaskType.CAUSAL_LM, r=16, lora_alpha=32, lora_dropout=0.05,
                           target_modules=["q_proj", "k_proj", "v_proj", "o_proj"])
         model = get_peft_model(model, lora)
         model.print_trainable_parameters()
@@ -220,7 +221,9 @@ def main():
                          args.max_steps, "finetune")
     logger.log_event("FINE_TUNE_COMPLETE", {"model": args.model, "steps": len(ft_trace),
                                             "final_loss_mean": ft_trace[-5:], **run_meta})
-    ft_audit = audit_and_write("ft_audit.json", model, tok, forget, holdout, cfg,
+    ft_audit = audit_and_write("ft_audit.json"
+    gc.collect()
+    if torch.cuda.is_available(): torch.cuda.empty_cache(), model, tok, forget, holdout, cfg,
                                {**run_meta, "role": "positive_control",
                                 "criterion": f"AUC >= {cfg['audit']['mia_auc_positive_control_min']}"})
     logger.log_event("AUDIT_POSITIVE_CONTROL", {"MIA_AUC": ft_audit["MIA_AUC"],

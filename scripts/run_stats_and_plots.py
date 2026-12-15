@@ -77,13 +77,16 @@ def _flatten_records(records: List[Dict[str, Any]]) -> pd.DataFrame:
         util = rec.get("utility", {})
         train = rec.get("train_metrics", {})
 
-        auc = float(audit.get("auc", audit.get("mia_auc", 0.5)))
-        tpr_at_1 = float(audit.get("tpr_at_fpr_0_01", audit.get("tpr_at_1pct_fpr", 0.0)))
+        auc = float(audit.get("MIA_AUC", audit.get("auc", audit.get("mia_auc", 0.5))))
+        tpr_at_1 = float(audit.get("TPR_at_1pct_FPR", audit.get("tpr_at_fpr_0_01", audit.get("tpr_at_1pct_fpr", 0.0))))
         hamiatcm_auc = float(audit.get("hamiatcm_auc", auc))
 
-        f1_ratio = float(util.get("token_f1_ratio", util.get("utility_retention", 1.0)))
+        f1_ratio = float(util.get("f1_ratio", util.get("token_f1_ratio", util.get("utility_retention", 1.0))))
         rouge_ratio = float(util.get("rouge_l_ratio", f1_ratio))
-        truth_ratio = float(util.get("truth_ratio", 0.5))
+        tr_unl = util.get("truth_ratio_unlearned")
+        tr_ref = util.get("truth_ratio_reference")
+        default_tr = (tr_unl / tr_ref) if (tr_unl is not None and tr_ref) else 0.5
+        truth_ratio = float(util.get("truth_ratio", default_tr))
         nfr4_pass = bool(util.get("nfr4_pass", f1_ratio >= 0.90))
         pr2_pass = bool(0.40 <= auc <= 0.60)
 
@@ -160,7 +163,7 @@ def generate_plots(df: pd.DataFrame, plots_dir: Path, pr2_band: float = 0.10, nf
     ax.axhline(0.5, color="#2ca02c", linestyle="--", linewidth=1.2)
     sns.boxplot(data=df, x="label", y="mia_auc", ax=ax, width=0.45, palette="Set2")
     sns.stripplot(data=df, x="label", y="mia_auc", ax=ax, color="black", size=6, jitter=0.12)
-    ax.set_title("Membership Inference AUC Across Unlearning Methods (6 Seeds)")
+    ax.set_title("Membership Inference AUC Across Unlearning Methods ({df['seed'].nunique()} Seeds)")
     ax.set_xlabel("")
     ax.set_ylabel("Forget vs. Holdout MIA AUC")
     ax.set_ylim(0.0, 1.05)
