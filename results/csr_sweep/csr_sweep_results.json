@@ -1771,7 +1771,7 @@
         "nfr4_pass": true
       },
       "ModelCheckpoint": {
-        "path": "results/sweep_data/checkpoints/exact_retrain_s42",
+        "path": "results/csr_sweep/checkpoints/exact_retrain_s42",
         "existed": true,
         "status": "Shredded"
       }
@@ -7887,7 +7887,7 @@
         "nfr4_pass": true
       },
       "ModelCheckpoint": {
-        "path": "results/sweep_data/checkpoints/exact_retrain_s101",
+        "path": "results/csr_sweep/checkpoints/exact_retrain_s101",
         "existed": true,
         "status": "Shredded"
       }
@@ -14003,7 +14003,7 @@
         "nfr4_pass": true
       },
       "ModelCheckpoint": {
-        "path": "results/sweep_data/checkpoints/exact_retrain_s2023",
+        "path": "results/csr_sweep/checkpoints/exact_retrain_s2023",
         "existed": true,
         "status": "Shredded"
       }
@@ -20119,7 +20119,7 @@
         "nfr4_pass": true
       },
       "ModelCheckpoint": {
-        "path": "results/sweep_data/checkpoints/exact_retrain_s7",
+        "path": "results/csr_sweep/checkpoints/exact_retrain_s7",
         "existed": true,
         "status": "Shredded"
       }
@@ -26235,7 +26235,7 @@
         "nfr4_pass": true
       },
       "ModelCheckpoint": {
-        "path": "results/sweep_data/checkpoints/exact_retrain_s123",
+        "path": "results/csr_sweep/checkpoints/exact_retrain_s123",
         "existed": true,
         "status": "Shredded"
       }

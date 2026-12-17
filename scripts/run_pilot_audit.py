@@ -213,7 +213,7 @@ def main():
     # ---- Positive control (A1): load pre-trained seed-42 adapter & ft_audit.json
     from peft import PeftModel
     model, tok = load_base_model(args.model, args.device, args.bits)
-    ckpt_dir = Path("results/sweep_data/checkpoints/standard_finetune_s42")
+    ckpt_dir = Path("results/csr_sweep/checkpoints/standard_finetune_s42")
     model = PeftModel.from_pretrained(model, str(ckpt_dir), is_trainable=True)
     adapter = "lora-peft"
     run_meta["adapter"] = adapter
