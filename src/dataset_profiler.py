@@ -1,4 +1,4 @@
-"""Dataset profiler emitting SYNTHETIC SCHEMA FIXTURES (ds.md F2/A7 rename).
+"""Dataset profiler emitting SYNTHETIC SCHEMA FIXTURES.
 
 The previous draft generated fictitious authors and wrote them as
 ``tofu_processed_dataset.json`` / ``tofu_retain.json`` …, which made the local

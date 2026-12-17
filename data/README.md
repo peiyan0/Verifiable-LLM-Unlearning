@@ -1,4 +1,4 @@
-# `data/` provenance (ds.md F2 / A7)
+# `data/` provenance
 
 | File | What it actually is | Source of truth |
 |---|---|---|

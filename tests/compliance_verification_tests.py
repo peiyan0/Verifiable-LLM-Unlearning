@@ -1,4 +1,4 @@
-"""Compliance verification suite (ds.md Phase B: B1–B5).
+"""Compliance verification suite.
 
 Rewritten from the original draft which used hard-coded arrays and
 ``rng.normal`` samples so that PR3 could never fail (finding F1). This version:

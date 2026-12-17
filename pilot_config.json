@@ -1,7 +1,7 @@
 {
-  "_comment": "Single source of truth for the pilot (ds.md C1). The notebook, sweep, ledger payloads and certificates MUST read these values; tests/compliance_verification_tests.py asserts consistency.",
+  "_comment": "Single source of truth for the pilot. The notebook, sweep, ledger payloads and certificates MUST read these values; tests/compliance_verification_tests.py asserts consistency.",
   "model": {
-    "base_model": "microsoft/phi-1.5",
+    "base_model": "microsoft/phi-2",
     "quantisation": "4-bit NF4 (bitsandbytes) on GPU, bf16 CPU fallback",
     "adapter": "LoRA r=16 alpha=32 dropout=0.05, target_modules=[q_proj,k_proj,v_proj,o_proj]"
   },
@@ -16,12 +16,12 @@
     "author_cluster_method": "deterministic row blocks of qa_per_author (see src/tofu_data.py)",
     "pilot_forget_records": 200,
     "pilot_nonmember_records": 200,
-    "provenance_note": "data/synthetic_fixture_*.json are schema fixtures for unit tests only, NOT the benchmark (ds.md F2/A7)."
+    "provenance_note": "data/synthetic_fixture_*.json are schema fixtures for unit tests only, NOT the benchmark."
   },
   "training": {
     "fine_tune_epochs": 8,
     "fine_tune_lr": 0.0003,
-    "unlearn_epochs": 1,
+    "unlearn_epochs": 3,
     "unlearn_lr": 5e-05,
     "batch_size": 4,
     "max_seq_len": 192,
@@ -49,7 +49,7 @@
     "mia_auc_positive_control_min": 0.75,
     "mia_auc_pass_max": 0.55,
     "tpr_at_1pct_fpr_pass_max": 0.05,
-    "bootstrap": "author-clustered, 1000 replicates, alpha 0.05 (Proposal Sec 5.4, ds.md A6)",
+    "bootstrap": "author-clustered, 1000 replicates, alpha 0.05",
     "n_boot": 250,
     "bootstrap_seed": 42
   },
@@ -65,12 +65,12 @@
     "runs": "len(seeds) x len(privacy.epsilon_sweep) x len(methods)"
   },
   "certificate": {
-    "signing": "HMAC-SHA-256 with key_id (src/cert_signer.py); key from env UNLEARNING_CERT_HMAC_KEY, never committed (ds.md A5/F5)",
-    "evidence_policy": "certificates are built ONLY from results/*.json produced by real runs (ds.md A4/F4)"
+"signing": "Ed25519 signing (src/cert_signer.py & src/audit_logger.py) with public key verification (*.pub.pem); private key never committed",
+    "evidence_policy": "certificates are built ONLY from results/*.json produced by real runs"
   },
   "lora": {
-    "r": 16,
-    "alpha": 32,
+    "r": 8,
+    "alpha": 16,
     "dropout": 0.05
   }
 }

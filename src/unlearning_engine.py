@@ -1,4 +1,4 @@
-"""Unlearning engine with REAL parameter updates (ds.md F3/A2/A3, CSR Phases 2-3).
+"""Unlearning engine with REAL parameter updates (CSR Phases 2-3).
 
 The previous draft's methods were ``print()`` stubs that returned the model
 unchanged, so every timing and "unlearning" claim built on them was meaningless.

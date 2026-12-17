@@ -1,7 +1,7 @@
 """Verifiable-unlearning pilot package (MAC5043 Assignment 2 proof of setup).
 
 Every module in this package resolves repository paths from ``REPO_ROOT`` so the
-code runs from any working directory (ds.md fix B5).
+code runs from any working directory.
 """
 from pathlib import Path
 

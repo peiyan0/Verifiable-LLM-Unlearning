@@ -1,4 +1,4 @@
-"""Retention enforcement (PDPA s. 16, GDPR Art. 5(1)(e)) - ds.md B3 row."""
+"""Retention enforcement (PDPA s. 16, GDPR Art. 5(1)(e))."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone

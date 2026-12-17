@@ -1,17 +1,16 @@
-"""Utility evaluation fixed per ds.md F9/C5.
+"""Utility evaluation fixed.
 
 Changes vs the original ``src/utility_evaluator.py`` (which is kept untouched as
 historical evidence of the audited state):
 
 * ``answer_ce`` computes answer-only cross-entropy with the prompt masked by
   ``-100`` — identical semantics to ``audit_probe.sequence_logprob`` and
-  ``UnlearningEngine._encode`` (ds.md C5/F9: perplexity must be comparable to
-  the audit loss).
+  ``UnlearningEngine._encode`` (perplexity must be comparable to the audit loss).
 * No bare ``except Exception`` around metric loading: failures are recorded in
-  the returned payload instead of being swallowed (ds.md F9).
+  the returned payload instead of being swallowed.
 * ``exact_match`` works with any model exposing ``generate``; when the callable
   lacks it (e.g. a lightweight test encoder) it raises ``AttributeError`` with
-  an explicit message rather than failing deep inside ``torch`` (ds.md F9).
+  an explicit message rather than failing deep inside ``torch``.
 * ``f1_ratio`` implements the PR3 utility-retention criterion: unlearned-model
   EM divided by reference-model EM (Proposal O3: >= 0.90).
 """
@@ -66,7 +65,7 @@ def exact_match(model, tokenizer, rows, limit: int = 30, max_new_tokens: int = 4
     if not hasattr(model, "generate"):
         raise AttributeError(
             "exact_match requires a causal LM exposing .generate(); the supplied "
-            "object has none (ds.md F9). Use answer_ce for lightweight models.")
+            "object has none. Use answer_ce for lightweight models.")
     import torch
 
     n, hits = min(limit, len(rows)), 0
@@ -88,7 +87,7 @@ def token_f1(model, tokenizer, rows, limit: int = 30, max_new_tokens: int = 48) 
     if not hasattr(model, "generate"):
         raise AttributeError(
             "token_f1 requires a causal LM exposing .generate(); the supplied "
-            "object has none (ds.md F9). Use answer_ce for lightweight models.")
+            "object has none. Use answer_ce for lightweight models.")
     from collections import Counter
     import torch
 

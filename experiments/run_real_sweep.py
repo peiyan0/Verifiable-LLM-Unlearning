@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Real parameter-update sweep (ds.md F3/A2/A3, C1).
+"""Real parameter-update sweep.
 
 Replaces the old loop that iterated over ``print()`` stubs: every run here
 performs actual gradient steps on actual parameters, and the ledger payload
 records what really happened (steps, loss deltas, wall-clock, backend,
 accounting) so timings are meaningful.
 
-The matrix is read from ``pilot_config.json`` (single source of truth, ds.md
-C1): seeds x epsilon_sweep x methods = 3 x 3 x 3 = 27 runs by default.
+The matrix is read from ``pilot_config.json`` (single source of truth:
+seeds x epsilon_sweep x methods = 3 x 3 x 3 = 27 runs by default.
 
 Model choice:
 * Default ``microsoft/phi-1.5`` requires a GPU (Colab T4).

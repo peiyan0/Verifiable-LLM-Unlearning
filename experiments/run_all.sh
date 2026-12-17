@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproducible entry point (ds.md C4): clean clone -> bash experiments/run_all.sh
+# Reproducible entry point: clean clone -> bash experiments/run_all.sh
 # Stage 1 (CPU, no network beyond HF datasets download): plumbing + compliance suite.
 # Stage 2 (GPU): real pilot producing citable numbers.
 set -uo pipefail

@@ -8,7 +8,7 @@ per fictitious author, so the deterministic row blocks of 20 are used as the
 author cluster.  The assumption is recorded in every emitted JSON so a marker can
 check it (see ``cluster_method``).
 
-Provenance note (ds.md F2): ``data/synthetic_fixture_*.json`` produced by
+Provenance note: ``data/synthetic_fixture_*.json`` produced by
 ``src/dataset_profiler.py`` are schema fixtures for unit tests only and are NOT
 the benchmark.
 """

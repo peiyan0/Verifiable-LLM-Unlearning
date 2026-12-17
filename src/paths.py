@@ -1,6 +1,6 @@
 """Single source of truth for repository paths and pilot configuration.
 
-Fixes ds.md B5 (hard-coded absolute paths) and C1 (config <-> ledger <->
+Fixes hard-coded absolute paths and config <-> ledger <->
 certificate inconsistencies): every script and test reads the same
 ``pilot_config.json``.
 """
@@ -36,7 +36,7 @@ def save_json(rel_or_abs, payload) -> Path:
 def read_result(name: str) -> dict:
     """Read a results/*.json file. Raises FileNotFoundError - never silently passes.
 
-    ds.md B2: missing evidence must fail the compliance suite, not pass it.
+    missing evidence must fail the compliance suite, not pass it.
     """
     p = name if Path(name).is_absolute() else RESULTS_DIR / name
     with open(p) as f:

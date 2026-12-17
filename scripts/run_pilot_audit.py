@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """End-to-end real pilot: fine-tune -> positive control -> GA -> DP2U -> utility -> signed cert.
 
-Implements ds.md A1, A2, A3, A4, A5, B3 (utility row) and produces the evidence
-files that ``tests/compliance_verification_tests.py`` consumes:
+Implements and produces the evidence files that 
+``tests/compliance_verification_tests.py`` consumes:
 
     results/ft_audit.json      positive control on the fine-tuned model  (A1)
     results/ga_audit.json      MIA audit after real gradient ascent      (A2)
@@ -12,7 +12,7 @@ files that ``tests/compliance_verification_tests.py`` consumes:
     results/pilot_certificate.json  HMAC-signed certificate (A5), built ONLY
                                     from the JSONs above (A4)
 
-No random score distributions are generated anywhere in this script (ds.md F1).
+No random score distributions are generated anywhere in this script.
 Every number written to disk comes from a model forward/backward pass.
 
 Hardware note: on a machine without CUDA the Phi-1.5B weights cannot fit; use

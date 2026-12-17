@@ -1,8 +1,6 @@
 """Canonical legal citations used by code, certificates and the report.
 
 Centralised so a wrong section number cannot survive in one artifact only
-(ds.md F7/C2: the draft cited PDPA s.6 for consent-withdrawal deletion; the
-correct provision is PDPA 2010 s.38, as amended in 2024).
 """
 
 GDPR_ART17_ERASURE = "GDPR Art. 17 (Right to erasure)"

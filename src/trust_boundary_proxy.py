@@ -1,4 +1,4 @@
-"""Trust-boundary enforcement proxy (FR4 separation of duties, ds.md B4/F8).
+"""Trust-boundary enforcement proxy (FR4 separation of duties).
 
 The Unlearning Engine (TB3) must never see the non-member reference set, the
 audit seeds or the probe's synonym lists.  This proxy raises a *defined*
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import fnmatch
 
-# Resources the engine role may never read (ds.md F8: was previously undefined).
+# Resources the engine role may never read.
 ENGINE_FORBIDDEN_PATTERNS = (
     "*holdout*",           # non-member reference set lives here
     "*nonmember*",

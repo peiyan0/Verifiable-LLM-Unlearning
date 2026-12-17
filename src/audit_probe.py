@@ -1,10 +1,10 @@
 """Independent membership-inference audit probe (FR4, TB4 trust boundary).
 
 Real code paths only: scores come from model forward passes supplied by the
-caller; no random distributions are generated here (ds.md F1/F4).
+caller; no random distributions are generated here.
 
-Implements ds.md A6: confidence intervals use an **author-clustered** bootstrap
-(resample authors, not records), matching Proposal Sec. 5.4.
+Implements confidence intervals use an **author-clustered** bootstrap
+(resample authors, not records).
 
 CSR additions (Phases 3-4, E5, E7):
 * HAMIATCM-adapted 5-query synonym-substitution probe (deterministic, WordNet-based).
@@ -78,7 +78,7 @@ def sequence_logprob(model, tokenizer, question: str, answer: str, max_len: int 
     """Answer-only mean log-probability of ``answer`` given ``question``.
 
     Prompt tokens are masked with label -100 so this is directly comparable to
-    ``utility_evaluator.compute_record_loss`` (ds.md F9/C5).
+    ``utility_evaluator.compute_record_loss``.
     Higher = more "member-like" (verified polarity, tests/test_score_polarity.py).
     """
     import torch
@@ -150,7 +150,7 @@ def author_clustered_bootstrap(
     """Author-clustered 95% bootstrap CIs for MIA AUC and TPR@1%FPR.
 
     Resamples whole author blocks (TOFU emits exactly ``records_per_author`` QA
-    pairs per fictitious author), never individual records — ds.md A6.
+    pairs per fictitious author), never individual records.
     """
     rng = np.random.default_rng(seed)
     member_scores = np.asarray(member_scores, dtype=np.float64)
@@ -327,7 +327,7 @@ def tpr_at_fpr(forget_scores, nonmember_scores, target_fpr: float = 0.01) -> flo
 
 def author_cluster_bootstrap(forget_by_author, nonmember_by_author, n_boot: int = 1000,
                              seed: int = 42, alpha: float = 0.05) -> dict:
-    """95% CI for MIA AUC by resampling AUTHORS with replacement (ds.md A6).
+    """95% CI for MIA AUC by resampling AUTHORS with replacement.
 
     Parameters map author_id -> array of scores. The effective sample size is the
     number of authors per side, which is what the proposal's Sec. 5.4 requires.

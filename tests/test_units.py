@@ -1,4 +1,4 @@
-"""Offline unit tests for the pure-logic fixes demanded by doc/ds.md.
+"""Offline unit tests for the pure-logic fixes.
 
 These tests need no GPU and no HuggingFace download; they verify the mechanics
 so the GPU pilot only has to produce numbers, not debug plumbing.
