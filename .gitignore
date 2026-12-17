@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 data/secrets/
 doc/
+# Private cryptographic signing keys (PR3 / SEV-1 prevention)
+*.ed25519.pem
+*.pem
+!*.pub.pem
+data/secrets/
