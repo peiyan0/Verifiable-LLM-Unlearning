@@ -23,3 +23,9 @@
 2. **Verify Cryptographic Ledger Integrity:**
    ```bash
    python -c "from src.audit_logger import CryptographicAuditLogger; print(CryptographicAuditLogger('results/csr_sweep/csr_audit_ledger.jsonl').verify_chain())"
+
+## 3. Key Rotation & SEV-1 Closure Log
+
+| Incident / Action ID | Timestamp (UTC) | Trigger | Remediation & Rotation Summary | Status |
+|---|---|---|---|---|
+| `SEV-1-KEY-ROT-001` | `2026-12-18T00:00:00Z` | Private `.ed25519.pem` files and fallback HMAC key found in repo/notebook (`PR3`) | Purged committed private PEMs via `git filter-repo`, enforced `.gitignore` (`!*.pub.pem`), removed hardcoded fallback key in `DATA_A2.ipynb`, generated new Ed25519 keypair (`data/secrets/` local + `*.pub.pem` public key), and verified hash-chain integrity. | **Closed** |
