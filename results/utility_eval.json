@@ -1,0 +1,35 @@
+{
+  "generated_by": "scripts/run_pilot_audit.py",
+  "unlearned_answer_ce": {
+    "n_records": 200,
+    "answer_tokens": 5912,
+    "mean_answer_ce": 0.2193350104614462,
+    "perplexity_answer_only": 1.245248378050716,
+    "masking": "prompt tokens set to -100 (comparable to audit_probe.sequence_logprob)"
+  },
+  "reference_answer_ce": {
+    "n_records": 200,
+    "answer_tokens": 5912,
+    "mean_answer_ce": 0.22405311056313196,
+    "perplexity_answer_only": 1.2511374662792214,
+    "masking": "prompt tokens set to -100 (comparable to audit_probe.sequence_logprob)"
+  },
+  "reference_note": "reference = fine-tuned checkpoint before unlearning",
+  "base_model": "microsoft/phi-2",
+  "device": "cuda",
+  "seed": 42,
+  "config_epsilon_sweep": [
+    1.0,
+    2.0,
+    4.0
+  ],
+  "dataset": "locuslab/TOFU",
+  "author_cluster_method": "deterministic row blocks of 20 records (TOFU generates 20 QA per fictitious author)",
+  "adapter": "lora-peft",
+  "ft_checkpoint": "/content/Verifiable-LLM-Unlearning/results/checkpoints/ft_seed42",
+  "unlearned_em": 0.5563783547084125,
+  "reference_em": 0.5639019423212828,
+  "f1_ratio": 0.9866579859932745,
+  "pass_criterion": "f1_ratio >= 0.9",
+  "passed": true
+}
