@@ -261,7 +261,7 @@ def main():
             max_steps=args.max_steps,
             tag="ft-a1",
         )
-        ckpt_dir = Path(RESULTS_DIR) / "checkpoints" / f"ft_seed{args.seed}"
+        ckpt_dir = Path(RESULTS_DIR) / "csr_sweep" / "checkpoints" / f"standard_finetune_s{args.seed}"
         ckpt_dir.mkdir(parents=True, exist_ok=True)
         if hasattr(model, "save_pretrained"):
             model.save_pretrained(str(ckpt_dir))

@@ -32351,7 +32351,7 @@
         "nfr4_pass": true
       },
       "ModelCheckpoint": {
-        "path": "results\\sweep_data\\checkpoints\\exact_retrain_s999",
+        "path": "results\\csr_sweep\\checkpoints\\exact_retrain_s999",
         "existed": true,
         "status": "Shredded"
       }
