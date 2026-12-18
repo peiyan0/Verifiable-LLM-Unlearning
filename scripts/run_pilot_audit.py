@@ -70,6 +70,10 @@ def parse_args():
     p.add_argument("--epsilon", type=float, default=max(cfg["privacy"]["epsilon_sweep"]),
                    help="DP2U budget (single value for the pilot audit)")
     p.add_argument("--seed", type=int, default=cfg["seeds"][0])
+    p.add_argument("--ft-checkpoint",default=None,
+                   help="optional existing LoRA adapter dir; if omitted, fine-tunes fresh for A1")   
+    p.add_argument("--ft-lr",type=float,default=cfg["training"].get("fine_tune_lr", cfg["training"]["unlearn_lr"]),
+                   help="learning rate for A1 positive-control fine-tuning")
     p.add_argument("--ledger", default=None,
                    help="audit ledger path (default: data/audit_ledger.json)")
     return p.parse_args()
@@ -158,6 +162,29 @@ def fine_tune(model, tokenizer, rows, epochs, lr, bs, seed, max_steps, tag):
     model.eval()
     return trace
 
+def snapshot_trainable_state(model) -> dict[str, torch.Tensor]:
+    """Snapshot LoRA/trainable weights on CPU to avoid GPU OOM."""
+    try:
+        from peft import get_peft_model_state_dict
+        state = get_peft_model_state_dict(model)
+        return {k: v.detach().cpu().clone() for k, v in state.items()}
+    except ImportError:
+        return {
+            k: v.detach().cpu().clone()
+            for k, v in model.state_dict().items()
+            if v.requires_grad or v.dtype in (torch.float32, torch.bfloat16)
+        }
+
+
+def restore_trainable_state(model, state: dict[str, torch.Tensor]) -> None:
+    """Restore snapshotted LoRA/trainable weights onto ``model``."""
+    device = next(model.parameters()).device
+    moved = {k: v.to(device) for k, v in state.items()}
+    try:
+        from peft import set_peft_model_state_dict
+        set_peft_model_state_dict(model, moved)
+    except ImportError:
+        model.load_state_dict(moved, strict=False)
 
 def audit_and_write(name, model, tokenizer, forget_rows, holdout_rows, cfg, extra):
     metrics = evaluate_audit_metrics(
@@ -210,17 +237,56 @@ def main():
 
     logger = CryptographicAuditLogger(args.ledger) if args.ledger else CryptographicAuditLogger()
 
-    # ---- Positive control (A1): load pre-trained seed-42 adapter & ft_audit.json
-    from peft import PeftModel
+    # ---- Positive control (A1): fine-tune (or load explicit adapter), then audit fresh.
     model, tok = load_base_model(args.model, args.device, args.bits)
-    ckpt_dir = Path("results/csr_sweep/checkpoints/standard_finetune_s42")
-    model = PeftModel.from_pretrained(model, str(ckpt_dir), is_trainable=True)
-    adapter = "lora-peft"
+    if args.ft_checkpoint:
+        from peft import PeftModel
+        ckpt_dir = Path(args.ft_checkpoint)
+        if not ckpt_dir.exists():
+            raise FileNotFoundError(f"Fine-tune checkpoint not found: {ckpt_dir}")
+        model = PeftModel.from_pretrained(model, str(ckpt_dir), is_trainable=True)
+        adapter = "lora-peft (resumed)"
+        ft_trace = None
+    else:
+        model, adapter = attach_lora(model, cfg)
+        ft_rows = forget + retain  # positive control needs memorized forget + retain signal
+        ft_trace = fine_tune(
+            model=model,
+            tokenizer=tok,
+            rows=ft_rows,
+            epochs=args.ft_epochs,
+            lr=args.ft_lr,
+            bs=args.batch_size,
+            seed=args.seed,
+            max_steps=args.max_steps,
+            tag="ft-a1",
+        )
+        ckpt_dir = Path(RESULTS_DIR) / "checkpoints" / f"ft_seed{args.seed}"
+        ckpt_dir.mkdir(parents=True, exist_ok=True)
+        if hasattr(model, "save_pretrained"):
+            model.save_pretrained(str(ckpt_dir))
+
     run_meta["adapter"] = adapter
-    ft_audit = json.loads(Path("results/ft_audit.json").read_text())
-    print(f"[audit] Loaded existing ft_audit.json (MIA_AUC={ft_audit['MIA_AUC']:.4f}) and {ckpt_dir}")
-    logger.log_event("AUDIT_POSITIVE_CONTROL", {"MIA_AUC": ft_audit["MIA_AUC"],
-                                              "evidence": "results/ft_audit.json"})
+    run_meta["ft_checkpoint"] = str(ckpt_dir)
+
+    ft_extra = {**run_meta, "role": "positive_control_ft"}
+    if ft_trace is not None:
+        ft_extra["ft_loss_trace"] = ft_trace
+    ft_audit = audit_and_write("ft_audit.json", model, tok, forget, holdout, cfg, ft_extra)
+    logger.log_event(
+        "AUDIT_POSITIVE_CONTROL",
+        {
+            "MIA_AUC": ft_audit["MIA_AUC"],
+            "evidence": "results/ft_audit.json",
+            "checkpoint": str(ckpt_dir),
+        },
+    )
+
+    # Single CPU snapshot for resetting between GA, DP2U, and utility reference.
+    ft_state = snapshot_trainable_state(model)
+
+    def reset_to_ft(m):
+        restore_trainable_state(m, ft_state)
 
     # ---- Snapshot the fine-tuned state on CPU to avoid T4 OOM.
     ft_state = {k: v.detach().cpu().clone() for k, v in
